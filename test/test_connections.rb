@@ -20,10 +20,21 @@ class ConnectionsTest < BotTest
     bot
   end
 
+  # A closing connection does not count toward the target, so a replacement is
+  # opened while it finishes closing (make-before-break).
+  def test_closing_connection_gets_a_replacement
+    bot = reconnect_bot(target: 1, conns: [FakeConn.new(closing: true)])
+    bot.define_singleton_method(:add_connection) { |_cb| @conns << FakeConn.new }
+    bot.send(:replenish_connections)
+    conns = bot.instance_variable_get(:@conns)
+    assert_equal 2, conns.size, "the closing connection stays while a replacement opens"
+    assert_equal 1, conns.count { |ws| !ws.closing? }
+  end
+
   # Reopen connections up to the target count
   def test_self_heals_up_to_target
     bot = reconnect_bot(target: 3)
-    bot.define_singleton_method(:add_connection) { |_cb| @conns << Object.new }
+    bot.define_singleton_method(:add_connection) { |_cb| @conns << FakeConn.new }
     bot.send(:replenish_connections)
     assert_equal 3, bot.instance_variable_get(:@conns).size
   end
@@ -31,7 +42,7 @@ class ConnectionsTest < BotTest
   # Tolerate a single reopen failure when other connections survive
   def test_tolerates_single_failure_when_survivors_exist
     log = CaptureLogger.new
-    bot = reconnect_bot(target: 4, conns: [Object.new], logger: log)
+    bot = reconnect_bot(target: 4, conns: [FakeConn.new], logger: log)
     bot.define_singleton_method(:add_connection) { |_cb| raise "boom" }
     bot.send(:replenish_connections)
     assert_equal 1, log.warns.size

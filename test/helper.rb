@@ -25,6 +25,17 @@ class TestBot < SlackSocketModeBot
   def call(*) = { url: "wss://slack.invalid/ws" }
 end
 
+# A stand-in connection for tests that drive #replenish_connections directly.
+class FakeConn
+  def initialize(alive: true, closing: false)
+    @alive = alive
+    @closing = closing
+  end
+
+  def step(*) = @alive
+  def closing? = @closing
+end
+
 # The Slack side of one connection
 class FakeSlack
   def initialize(server)

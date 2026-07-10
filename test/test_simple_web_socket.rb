@@ -78,6 +78,43 @@ class SimpleWebSocketTest < Minitest::Test
     assert @events.any? { |e| e[0] == :close }
   end
 
+  # A close frame starts closing: the socket is kept open a moment (so the
+  # server can close TCP cleanly) instead of being dropped immediately.
+  def test_close_frame_starts_closing_without_dropping_yet
+    server_send("", type: :close)
+    alive = @ws.step([], [])
+    assert alive, "the socket is kept open while closing"
+    assert @ws.closing?
+    refute @client.closed?
+  end
+
+  # RFC 6455 §5.5.1: a received close is answered with a close frame.
+  def test_close_frame_is_echoed_back
+    server_send("", type: :close)
+    @ws.step([], [])
+    assert_equal :close, read_frame.type
+  end
+
+  # RFC 6455 §7.1.1: once the server closes TCP, the closing socket is dropped.
+  def test_closing_connection_drops_on_server_eof
+    server_send("", type: :close)
+    @ws.step([], [])
+    assert @ws.closing?
+    @server.close
+    refute @ws.step([], [])
+    assert @client.closed?
+  end
+
+  # RFC 6455 §7.1.1: if the server never closes TCP, we drop it after a timeout.
+  def test_closing_connection_drops_after_the_close_timeout
+    server_send("", type: :close)
+    @ws.step([], [])
+    assert @ws.closing?
+    @ws.instance_variable_set(:@close_deadline, Time.now - 1) # force the close window past
+    refute @ws.step([], [])
+    assert @client.closed?
+  end
+
   def test_rejects_a_non_secure_scheme
     assert_raises(RuntimeError) { SWS.new("ws://slack.invalid/ws") { } }
   end
