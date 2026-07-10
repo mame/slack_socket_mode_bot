@@ -39,13 +39,29 @@ class SlackSocketModeBot
     @logger = logger
     @events = {}
     @callback = callback
+    @test_mode = nil
+    if token == "test"
+      # Offline test double; #call is stubbed and dispatch is driven without connecting.
+      require_relative "slack_socket_mode_bot/test_mode"
+      @test_mode = TestMode.new(self)
+    end
     # No app token: Web API calls only, no Socket Mode connections.
     @num_of_connections = app_token ? num_of_connections : 0
-    replenish_connections
+    replenish_connections unless test_mode?
+  end
+
+  # The offline test double when built with token: "test", otherwise nil.
+  attr_reader :test_mode
+
+  #: -> bool
+  def test_mode?
+    !!@test_mode
   end
 
   #: (String method, untyped data, ?token: String) -> untyped
   def call(method, data, token: @token)
+    return @test_mode.call(method, data) if @test_mode
+
     url = URI(API_BASE + method)
     body = JSON.generate(data)
     headers = {
@@ -172,6 +188,7 @@ class SlackSocketModeBot
 
   #: -> [Array[IO], Array[IO]]
   def step
+    raise Error, "not supported in test mode" if @test_mode
     read_ios, write_ios = [], []
     @conns.select! {|ws| ws.step(read_ios, write_ios) }
     replenish_connections
