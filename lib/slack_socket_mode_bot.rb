@@ -87,7 +87,7 @@ class SlackSocketModeBot
   private def replenish_connections
     while @conns.count {|ws| !ws.closing? } < @num_of_connections
       begin
-        add_connection(@callback)
+        add_connection
       rescue => e
         @logger.warn("[reconnect] failed: #{ e.message }") if @logger
         break
@@ -97,7 +97,7 @@ class SlackSocketModeBot
     raise Error, "all socket connections lost" if @num_of_connections > 0 && @conns.empty?
   end
 
-  private def add_connection(callback)
+  private def add_connection
     json = call("apps.connections.open", {}, token: @app_token)
 
     url = json[:url]
@@ -110,60 +110,64 @@ class SlackSocketModeBot
         # #step drops the dead connection; #replenish_connections reopens it.
         @logger.info("[ws:#{ ws.object_id }] websocket closed") if @logger
       when :message
-        begin
-          json = JSON.parse(data, symbolize_names: true)
-        rescue JSON::ParserError
-          # A stray non-JSON frame: skip it, don't open a spurious connection.
-          @logger.warn("[ws:#{ ws.object_id }] received a non-JSON message; ignored") if @logger
-          next
-        end
-
-        if @logger
-          @logger.debug("[ws:#{ ws.object_id }] slack message: #{ JSON.generate(json) }")
-        end
-
-        case json[:type]
-        when "hello"
-          @logger.info("[ws:#{ ws.object_id }] hello (active connections: #{ @conns.size })") if @logger
-        when "disconnect"
-          ws.close
-          @logger.info("[ws:#{ ws.object_id }] disconnect (active connections: #{ @conns.size })") if @logger
-        else
-          payload = json[:payload]
-          if @logger
-            # Log a per-type identifier; event_id/retry only apply to events_api.
-            detail =
-              case json[:type]
-              when "events_api"   then [payload.dig(:event, :type), payload[:event_id]].compact.join(" ")
-              when "slash_commands" then payload[:command]
-              else payload[:type]
-              end
-            retry_n = json[:retry_attempt].to_i
-            line = "[ws:#{ ws.object_id }] #{ json[:type] }"
-            line += " #{ detail }" if detail && !detail.empty?
-            line += " (retry ##{ retry_n })" if retry_n > 0
-            @logger.info(line)
-          end
-          # Only events_api has an event_id; dedup just those (others have none).
-          event_id = payload[:event_id]
-          expired = Time.now.to_i - 600
-          @events.reject! {|_, timestamp| timestamp < expired }
-
-          # ACK every message; only skip the handler for a duplicate, else Slack resends.
-          duplicate = event_id && @events[event_id]
-          @events[event_id] = payload[:event_time] if event_id
-
-          response = { envelope_id: json[:envelope_id] }
-          unless duplicate
-            result = callback.call(json)
-            response[:payload] = result if json[:accepts_response_payload]
-          end
-          ws.send(JSON.generate(response))
-        end
+        # `send` delivers a reply frame; `close` tears the socket down.
+        handle_message(ws.object_id, data, send: ->(text) { ws.send(text) }, close: -> { ws.close })
       end
     end
 
     @conns << ws
+  end
+
+  # Dispatch one frame (log, dedup, run callback, ACK); send/close are injected so tests can drive it.
+  private def handle_message(id, data, send:, close:)
+    begin
+      json = JSON.parse(data, symbolize_names: true)
+    rescue JSON::ParserError
+      # A stray non-JSON frame: skip it, don't open a spurious connection.
+      @logger.warn("[ws:#{ id }] received a non-JSON message; ignored") if @logger
+      return
+    end
+
+    @logger.debug("[ws:#{ id }] slack message: #{ JSON.generate(json) }") if @logger
+
+    case json[:type]
+    when "hello"
+      @logger.info("[ws:#{ id }] hello (active connections: #{ @conns.size })") if @logger
+    when "disconnect"
+      close.call
+      @logger.info("[ws:#{ id }] disconnect (active connections: #{ @conns.size })") if @logger
+    else
+      payload = json[:payload]
+      if @logger
+        # Log a per-type identifier; event_id/retry only apply to events_api.
+        detail =
+          case json[:type]
+          when "events_api"   then [payload.dig(:event, :type), payload[:event_id]].compact.join(" ")
+          when "slash_commands" then payload[:command]
+          else payload[:type]
+          end
+        retry_n = json[:retry_attempt].to_i
+        line = "[ws:#{ id }] #{ json[:type] }"
+        line += " #{ detail }" if detail && !detail.empty?
+        line += " (retry ##{ retry_n })" if retry_n > 0
+        @logger.info(line)
+      end
+      # Only events_api has an event_id; dedup just those (others have none).
+      event_id = payload[:event_id]
+      expired = Time.now.to_i - 600
+      @events.reject! {|_, timestamp| timestamp < expired }
+
+      # ACK every message; only skip the handler for a duplicate, else Slack resends.
+      duplicate = event_id && @events[event_id]
+      @events[event_id] = payload[:event_time] if event_id
+
+      response = { envelope_id: json[:envelope_id] }
+      unless duplicate
+        result = @callback.call(json)
+        response[:payload] = result if json[:accepts_response_payload]
+      end
+      send.call(JSON.generate(response))
+    end
   end
 
   #: -> [Array[IO], Array[IO]]
