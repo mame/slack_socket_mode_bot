@@ -11,4 +11,16 @@ class SlackSocketModeBot
   def step: () -> [ Array[IO], Array[IO] ]
 
   def run: () -> void
+
+  def test_mode?: () -> bool
+
+  def test_mode: () -> TestMode?
+
+  class TestMode
+    def stub_web_api: (String method) { (untyped) -> untyped } -> self
+
+    def simulate_envelope: (untyped envelope) -> Array[untyped]
+
+    def reset: () -> self
+  end
 end
