@@ -45,6 +45,9 @@ class SlackSocketModeBot
       require_relative "slack_socket_mode_bot/test_mode"
       @test_mode = TestMode.new(self)
     end
+    # app_token and the handler come as a pair, else the bot hangs or crashes on the first event.
+    raise ArgumentError, "app_token is required on Socket Mode" if callback && !app_token
+    raise ArgumentError, "block is required on Socket Mode" if app_token && !callback
     # No app token: Web API calls only, no Socket Mode connections.
     @num_of_connections = app_token ? num_of_connections : 0
     replenish_connections unless test_mode?

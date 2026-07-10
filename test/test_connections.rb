@@ -7,6 +7,21 @@ class ConnectionsTest < BotTest
     assert_empty bot.instance_variable_get(:@conns)
   end
 
+  # A handler with no app token would hang (zero connections); fail loud instead.
+  def test_raises_when_a_handler_is_given_without_app_token
+    assert_raises(ArgumentError) { TestBot.new(token: "xoxb") {|_json| } }
+  end
+
+  # An app token with no handler would crash on the first event; fail loud instead.
+  def test_raises_when_an_app_token_is_given_without_a_handler
+    assert_raises(ArgumentError) { TestBot.new(token: "xoxb", app_token: "xapp") }
+  end
+
+  # No handler (Web API only) is fine without an app token.
+  def test_no_handler_does_not_require_an_app_token
+    TestBot.new(token: "xoxb")
+  end
+
   def test_opens_num_of_connections_with_app_token
     connect(num: 3)
     assert_equal 3, @bot.instance_variable_get(:@conns).size
