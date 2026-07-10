@@ -1,4 +1,7 @@
 class SlackSocketModeBot::SimpleWebSocket
+  # Seconds to wait for the server's TCP close before dropping the socket ourselves.
+  CLOSE_TIMEOUT = 10
+
   def initialize(url)
     uri = URI.parse(url)
 
@@ -25,9 +28,9 @@ class SlackSocketModeBot::SimpleWebSocket
     end
 
     @version = nil
+    @close_deadline = nil # nil while open; a Time once closing
 
     @fib = Fiber.new do
-      closed = false
       begin
         handshake = WebSocket::Handshake::Client.new(url: url)
         @write_buff = handshake.to_s.dup
@@ -42,8 +45,9 @@ class SlackSocketModeBot::SimpleWebSocket
           while msg = frame.next
             case msg.type
             when :close
-              yield :close unless closed
-              closed = true
+              was_closing = closing?
+              close
+              yield :close unless was_closing
             when :ping
               send(msg.data, type: :pong)
             when :pong
@@ -57,13 +61,14 @@ class SlackSocketModeBot::SimpleWebSocket
         end
       rescue EOFError
       ensure
-        yield :close unless closed
-        @io.close
+        yield :close unless closing?
       end
     end
 
     @fib.resume
   end
+
+  def closing? = !@close_deadline.nil?
 
   def send(data, type: :text, code: nil)
     raise "not opened yet" unless @version
@@ -72,10 +77,17 @@ class SlackSocketModeBot::SimpleWebSocket
   end
 
   def close(code: 1000, reason: "")
-    send(reason, type: :close, code: code) unless @io.closed?
+    return if closing? || @io.closed?
+    send(reason, type: :close, code: code)
+    @close_deadline = Time.now + CLOSE_TIMEOUT
   end
 
   def step(read_ios, write_ios)
+    if @close_deadline && Time.now >= @close_deadline
+      @io.close unless @io.closed?
+      return false
+    end
+
     wait_readable = wait_writable = false
 
     while true
@@ -109,6 +121,7 @@ class SlackSocketModeBot::SimpleWebSocket
       @fib.raise(EOFError)
     rescue FiberError
     end
-    return false
+    @io.close unless @io.closed?
+    false
   end
 end

@@ -27,6 +27,9 @@ class SlackSocketModeBot
   # Max seconds to sleep on a 429 Retry-After; #call may run in the event loop.
   RETRY_AFTER_CAP = 60
 
+  # #run wakes at least this often so an empty watch set never blocks forever.
+  SELECT_TIMEOUT = 30
+
   #: (token: String, ?app_token: String, ?num_of_connections: Integer, ?debug: boolean, ?logger: Logger) { (untyped) -> untyped } -> void
   def initialize(token:, app_token: nil, num_of_connections: 4, debug: false, logger: nil, &callback)
     @token = token
@@ -82,8 +85,7 @@ class SlackSocketModeBot
   end
 
   private def replenish_connections
-    # Reopen from the main loop, tolerating a single failure; #step retries.
-    while @conns.size < @num_of_connections
+    while @conns.count {|ws| !ws.closing? } < @num_of_connections
       begin
         add_connection(@callback)
       rescue => e
@@ -176,7 +178,7 @@ class SlackSocketModeBot
   def run
     while true
       read_ios, write_ios = step
-      IO.select(read_ios, write_ios)
+      IO.select(read_ios, write_ios, nil, SELECT_TIMEOUT)
     end
   end
 end
