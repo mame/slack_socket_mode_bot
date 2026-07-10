@@ -10,6 +10,11 @@ SLACK_BOT_TOKEN = ENV.fetch("SLACK_BOT_TOKEN")
 # You can see the id in the bottom of "View channel details" in the channel's context menu
 TARGET_CHANNEL = ARGV[0]
 
-bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN)
+$bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN)
 
-bot.call("chat.postMessage", { channel: TARGET_CHANNEL, text: "hello" })
+def say_hello
+  $bot.call("chat.postMessage", { channel: TARGET_CHANNEL, text: "hello" })
+end
+
+# test_say_hello.rb requires this file with token: "test", which skips this.
+say_hello unless $bot.test_mode?

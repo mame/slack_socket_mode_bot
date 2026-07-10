@@ -15,7 +15,7 @@ SLACK_APP_TOKEN = ENV.fetch("SLACK_APP_TOKEN")
 
 logger = Logger.new(STDOUT, level: Logger::Severity::INFO)
 
-bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN, app_token: SLACK_APP_TOKEN, logger: logger) do |data|
+$bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN, app_token: SLACK_APP_TOKEN, logger: logger) do |data|
   # Event handler. A sample data is
   #
   # {
@@ -57,5 +57,5 @@ rescue Exception
   puts $!.full_message
 end
 
-# Start the communication
-bot.run
+# Start the communication. test_slash_command.rb requires this with token: "test", which skips this.
+$bot.run unless $bot.test_mode?
