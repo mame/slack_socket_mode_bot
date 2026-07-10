@@ -13,7 +13,7 @@ SLACK_APP_TOKEN = ENV.fetch("SLACK_APP_TOKEN")
 
 logger = Logger.new(STDOUT, level: Logger::Severity::INFO)
 
-bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN, app_token: SLACK_APP_TOKEN, logger: logger) do |data|
+$bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN, app_token: SLACK_APP_TOKEN, logger: logger) do |data|
   # Event handler. The `data` is a JSON object like this:
   #
   # {
@@ -40,12 +40,12 @@ bot = SlackSocketModeBot.new(token: SLACK_BOT_TOKEN, app_token: SLACK_APP_TOKEN,
 
     echo_text = "echo:" + text
 
-    bot.call("chat.postMessage", { channel: event[:channel], text: echo_text })
+    $bot.call("chat.postMessage", { channel: event[:channel], text: echo_text })
   end
 
 rescue Exception
   puts $!.full_message
 end
 
-# Start the communication
-bot.run
+# Start the bot. test_echo_bot.rb requires this file with token: "test", which skips this.
+$bot.run unless $bot.test_mode?
