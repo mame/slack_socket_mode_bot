@@ -78,16 +78,6 @@ class SlackSocketModeBot::SimpleWebSocket
   def step(read_ios, write_ios)
     wait_readable = wait_writable = false
 
-    unless @write_buff.empty?
-      len = @io.write_nonblock(@write_buff, exception: false)
-      case len
-      when :wait_readable then wait_readable = true
-      when :wait_writable then wait_writable = true
-      else
-        @write_buff.clear
-      end
-    end
-
     while true
       read_buff = @io.read_nonblock(4096, exception: false)
       case read_buff
@@ -97,6 +87,16 @@ class SlackSocketModeBot::SimpleWebSocket
         raise Errno::EPIPE
       else
         @fib.resume(read_buff)
+      end
+    end
+
+    unless @write_buff.empty?
+      len = @io.write_nonblock(@write_buff, exception: false)
+      case len
+      when :wait_readable then wait_readable = true
+      when :wait_writable then wait_writable = true
+      else
+        @write_buff.clear
       end
     end
 
