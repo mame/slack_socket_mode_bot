@@ -17,11 +17,11 @@ require "logger"
 
 # Slack's Bot User OAuth Token
 # You can create this token with: https://api.slack.com/apps/ - "OAuth & Permissions" - "OAuth Tokens for Your Workspace"
-SLACK_BOT_TOKEN = "xoxb-..."
+SLACK_BOT_TOKEN = ENV.fetch("SLACK_BOT_TOKEN") # "xoxb-...", or "test" for test mode
 
 # Slack's App-Level Token
 # You can create this token with: https://api.slack.com/apps/ - "Basic Information" - "App-Level Tokens"
-SLACK_APP_TOKEN = "xapp-..."
+SLACK_APP_TOKEN = ENV.fetch("SLACK_APP_TOKEN") # "xapp-..."
 
 logger = Logger.new(STDOUT, level: Logger::Severity::INFO)
 
@@ -60,11 +60,39 @@ rescue Exception
 end
 
 # Start the communication
-bot.run
+bot.run unless bot.test_mode?
+
+# Test
+if bot.test_mode?
+  # Stub chat.postMessage
+  posted = []
+  bot.test_mode.stub_web_api("chat.postMessage") {|data| posted << data }
+
+  # Simulate receiving an event from Slack
+  data = {
+    type: "events_api",
+    payload: {
+      event: {
+        type: "app_mention",
+        text: "hello",
+        channel: "C123",
+      }
+    }
+  }
+  bot.test_mode.simulate_envelope(data)
+
+  # OK if chat.postMessage was sent
+  ok = posted == [{ channel: "C123", text: "echo:hello" }]
+
+  puts "test: #{ ok ? "OK" : "NG" }"
+end
 ```
 
 ```
-$ ruby examples/echo_bot.rb
+$ SLACK_BOT_TOKEN=test SLACK_APP_TOKEN=test ruby examples/echo_bot.rb
+test: OK
+
+$ SLACK_BOT_TOKEN=xoxb-... SLACK_APP_TOKEN=xapp-... ruby examples/echo_bot.rb
 I, [20XX-XX-XXTXX:XX:XX.XXXXXX #XXXXXX]  INFO -- : [ws:2560] websocket open
 I, [20XX-XX-XXTXX:XX:XX.XXXXXX #XXXXXX]  INFO -- : [ws:2600] websocket open
 I, [20XX-XX-XXTXX:XX:XX.XXXXXX #XXXXXX]  INFO -- : [ws:2640] websocket open
@@ -85,7 +113,7 @@ I, [20XX-XX-XXTXX:XX:XX.XXXXXX #XXXXXX]  INFO -- : [ws:2680] events_api app_ment
 
 Connects to Slack with Socket Mode.
 
-* `token`: Slack's Bot User OAuth token (starting with `xoxb-`)
+* `token`: Slack's Bot User OAuth token (starting with `xoxb-`), or `"test"` to build a test-mode bot (see below)
 * `app_token`: Slack's App-Level token (starting with `xapp-`)
 * `logger`: A Logger instance (optional)
 * block: Handles events received from Slack
@@ -129,3 +157,42 @@ end
 
 This method allows you to manage the main loop yourself.
 If you don't need it, you can just use `SlackSocketModeBot#run`.
+
+## Test mode
+
+Passing `token: "test"` (`SlackSocketModeBot.new(token: "test")`) puts the bot in test mode.
+In this mode, the bot never connects to Slack.
+Instead of opening a socket, you feed it events and stub the Web API yourself.
+So you can test your handler offline.
+
+See `examples/test_echo_bot.rb` for complete examples.
+
+### `SlackSocketModeBot#test_mode?`
+
+Returns whether the bot is in test mode, i.e. whether it was built with `token: "test"`.
+
+### `SlackSocketModeBot#test_mode`
+
+Returns the bot's `SlackSocketModeBot::TestMode` instance in test mode, or `nil` otherwise.
+All of the methods below are called on it (e.g. `bot.test_mode.simulate_envelope(...)`).
+
+### `SlackSocketModeBot::TestMode#stub_web_api(method, &block)`
+
+Stubs a Web API method's response.
+`bot.call(method, data)` then runs the block instead of making a real HTTP request.
+
+An unstubbed call returns `{ ok: true }`.
+When `$VERBOSE` is set, it also prints a warning.
+
+### `SlackSocketModeBot::TestMode#simulate_envelope(envelope)`
+
+Delivers an envelope to the bot as if it had arrived over the socket from Slack.
+You can use it to run and test your event handler synchronously.
+
+`envelope` is a Hash (string or symbol keys) shaped like the JSON Slack sends.
+`:envelope_id` is filled in automatically if omitted.
+
+### `SlackSocketModeBot::TestMode#reset`
+
+Clears all registered stubs and the event-deduplication state.
+Call it between test cases (for example, `setup` or `before` hooks).
