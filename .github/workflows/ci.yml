@@ -12,6 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         ruby: [ "3.3", "3.4", "4.0", "head" ]
+    env:
+      # Ruby head ships a dev Bundler; don't install the release pinned in Gemfile.lock there.
+      BUNDLER_VERSION: ${{ matrix.ruby == 'head' && '0' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: ruby/setup-ruby@v1
