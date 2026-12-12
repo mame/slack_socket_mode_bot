@@ -8,6 +8,8 @@ class SimpleWebSocketTest < Minitest::Test
   def setup
     @client, @server = UNIXSocket.pair
     @client.define_singleton_method(:connect) { nil }
+    @client.define_singleton_method(:hostname=) { |_| }
+    @client.define_singleton_method(:sync_close=) { |_| }
     @events = []
     @ws = build_ws
     # complete the opening handshake

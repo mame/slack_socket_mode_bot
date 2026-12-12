@@ -10,8 +10,8 @@ class SlackSocketModeBot::SimpleWebSocket
     end
 
     ctx = OpenSSL::SSL::SSLContext.new
-    ctx.ssl_version = "SSLv23"
     ctx.verify_mode = OpenSSL::SSL::VERIFY_PEER
+    ctx.verify_hostname = true
     ctx.cert_store = OpenSSL::X509::Store.new
     ctx.cert_store.set_default_paths
 
@@ -19,6 +19,8 @@ class SlackSocketModeBot::SimpleWebSocket
     begin
       io = TCPSocket.new(uri.host, uri.port || 443)
       @io = OpenSSL::SSL::SSLSocket.new(io, ctx)
+      @io.sync_close = true
+      @io.hostname = uri.host
       @io.connect
     rescue Socket::ResolutionError
       sleep 1
