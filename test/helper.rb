@@ -84,7 +84,12 @@ class BotTest < Minitest::Test
   # Connect a bot with `num` socketpair connections, recording handler calls into @calls
   def connect(num: 1, logger: nil)
     @pairs = Array.new(num) { UNIXSocket.pair }
-    clients = @pairs.map { |c, _| c.define_singleton_method(:connect) { nil }; c }
+    clients = @pairs.map do |c, _|
+      c.define_singleton_method(:connect) { nil }
+      c.define_singleton_method(:hostname=) { |_| }
+      c.define_singleton_method(:sync_close=) { |_| }
+      c
+    end
     @calls = []
     handler = ->(json) { @calls << json; { text: "hi" } }
 
