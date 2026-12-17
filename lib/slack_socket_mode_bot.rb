@@ -50,7 +50,7 @@ class SlackSocketModeBot
     raise ArgumentError, "block is required on Socket Mode" if app_token && !callback
     # No app token: Web API calls only, no Socket Mode connections.
     @num_of_connections = app_token ? num_of_connections : 0
-    replenish_connections unless test_mode?
+    step unless test_mode?
   end
 
   # The offline test double when built with token: "test", otherwise nil.
@@ -103,19 +103,6 @@ class SlackSocketModeBot
     end
   end
 
-  private def replenish_connections
-    while @conns.count {|ws| !ws.closing? } < @num_of_connections
-      begin
-        add_connection
-      rescue => e
-        @logger.warn("[reconnect] failed: #{ e.message }") if @logger
-        break
-      end
-    end
-    # Fail loud rather than degrade silently once every connection is gone.
-    raise Error, "all socket connections lost" if @num_of_connections > 0 && @conns.empty?
-  end
-
   private def add_connection
     json = call("apps.connections.open", {}, token: @app_token)
 
@@ -126,7 +113,7 @@ class SlackSocketModeBot
       when :open
         @logger.info("[ws:#{ ws.object_id }] websocket open") if @logger
       when :close
-        # #step drops the dead connection; #replenish_connections reopens it.
+        # #step drops the dead connection and opens a replacement.
         @logger.info("[ws:#{ ws.object_id }] websocket closed") if @logger
       when :message
         # `send` delivers a reply frame; `close` tears the socket down.
