@@ -195,7 +195,7 @@ class SlackSocketModeBot
     read_ios, write_ios = [], []
     # Step new connections in this pass too, or their handshake waits SELECT_TIMEOUT.
     i = 0
-    loop do
+    (@conns.size + @num_of_connections).times do
       if i == @conns.size
         # A closing connection is kept until it closes but no longer counts.
         break if @conns.count {|ws| !ws.closing? } >= @num_of_connections
