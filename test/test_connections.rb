@@ -69,4 +69,37 @@ class ConnectionsTest < BotTest
     bot.define_singleton_method(:add_connection) { raise "boom" }
     assert_raises(SlackSocketModeBot::Error) { bot.send(:replenish_connections) }
   end
+
+  # The replacement for a lost connection is stepped in the same #step, so its
+  # handshake goes out at once. Left unstepped, with no other connection alive,
+  # #run would wait SELECT_TIMEOUT on an empty watch set and the server could
+  # drop the idle connection, failing the same way every time.
+  def test_step_steps_the_replacement_for_a_lost_connection
+    dead = FakeConn.new(alive: false)
+    bot = reconnect_bot(target: 1, conns: [dead])
+    fresh = FakeConn.new
+    bot.define_singleton_method(:add_connection) { @conns << fresh }
+    bot.step
+    assert_equal [fresh], bot.instance_variable_get(:@conns)
+    assert_equal 1, fresh.steps
+  end
+
+  # A closing connection keeps being stepped until it closes, and its
+  # replacement is opened and stepped in the same #step (make-before-break).
+  def test_step_steps_a_closing_connection_and_its_replacement
+    closing = FakeConn.new(closing: true)
+    bot = reconnect_bot(target: 1, conns: [closing])
+    fresh = FakeConn.new
+    bot.define_singleton_method(:add_connection) { @conns << fresh }
+    bot.step
+    assert_equal [closing, fresh], bot.instance_variable_get(:@conns)
+    assert_equal 1, closing.steps
+    assert_equal 1, fresh.steps
+  end
+
+  def test_step_raises_when_every_connection_is_lost
+    bot = reconnect_bot(target: 1, conns: [FakeConn.new(alive: false)], logger: CaptureLogger.new)
+    bot.define_singleton_method(:add_connection) { raise "boom" }
+    assert_raises(SlackSocketModeBot::Error) { bot.step }
+  end
 end

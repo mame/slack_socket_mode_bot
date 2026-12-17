@@ -25,14 +25,20 @@ class TestBot < SlackSocketModeBot
   def call(*) = { url: "wss://slack.invalid/ws" }
 end
 
-# A stand-in connection for tests that drive #replenish_connections directly.
+# A stand-in connection for tests that drive #replenish_connections or #step directly.
 class FakeConn
+  attr_reader :steps
+
   def initialize(alive: true, closing: false)
     @alive = alive
     @closing = closing
+    @steps = 0
   end
 
-  def step(*) = @alive
+  def step(*)
+    @steps += 1
+    @alive
+  end
   def closing? = @closing
 end
 

@@ -193,8 +193,27 @@ class SlackSocketModeBot
   def step
     raise Error, "not supported in test mode" if @test_mode
     read_ios, write_ios = [], []
-    @conns.select! {|ws| ws.step(read_ios, write_ios) }
-    replenish_connections
+    # Step new connections in this pass too, or their handshake waits SELECT_TIMEOUT.
+    i = 0
+    loop do
+      if i == @conns.size
+        # A closing connection is kept until it closes but no longer counts.
+        break if @conns.count {|ws| !ws.closing? } >= @num_of_connections
+        begin
+          add_connection
+        rescue => e
+          @logger.warn("[reconnect] failed: #{ e.message }") if @logger
+          # Fail loud rather than degrade silently once every connection is gone.
+          raise Error, "all socket connections lost" if @conns.empty?
+          break
+        end
+      end
+      if @conns[i].step(read_ios, write_ios)
+        i += 1
+      else
+        @conns.delete_at(i)
+      end
+    end
     return read_ios, write_ios
   end
 
