@@ -93,22 +93,23 @@ class SlackSocketModeBot::SimpleWebSocket
     wait_readable = wait_writable = false
 
     while true
-      read_buff = @io.read_nonblock(4096, exception: false)
+      read_buff = io_or_lost { @io.read_nonblock(4096, exception: false) }
       case read_buff
       when :wait_readable then wait_readable = true; break
       when :wait_writable then wait_writable = true; break
-      when nil
-        raise Errno::EPIPE
+      when nil, :lost
+        return lost
       else
         @fib.resume(read_buff)
       end
     end
 
     unless @write_buff.empty?
-      len = @io.write_nonblock(@write_buff, exception: false)
+      len = io_or_lost { @io.write_nonblock(@write_buff, exception: false) }
       case len
       when :wait_readable then wait_readable = true
       when :wait_writable then wait_writable = true
+      when :lost then return lost
       else
         @write_buff.clear
       end
@@ -117,8 +118,16 @@ class SlackSocketModeBot::SimpleWebSocket
     read_ios << @io if wait_readable
     write_ios << @io if wait_writable
     return true
+  end
 
-  rescue Errno::EPIPE, Errno::ECONNRESET
+  # SSLError: a peer that closes TCP without a TLS close_notify.
+  private def io_or_lost
+    yield
+  rescue SystemCallError, OpenSSL::SSL::SSLError
+    :lost
+  end
+
+  private def lost
     begin
       @fib.raise(EOFError)
     rescue FiberError

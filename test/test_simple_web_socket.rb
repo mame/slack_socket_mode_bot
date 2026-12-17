@@ -32,7 +32,10 @@ class SimpleWebSocketTest < Minitest::Test
     TCPSocket.define_singleton_method(:new) { |*| :unused }
     client = @client
     OpenSSL::SSL::SSLSocket.define_singleton_method(:new) { |*| client }
-    SWS.new("wss://slack.invalid/ws") { |*a| @events << a }
+    SWS.new("wss://slack.invalid/ws") do |*a|
+      @events << a
+      raise @handler_error if @handler_error && a[0] == :message
+    end
   ensure
     TCPSocket.define_singleton_method(:new, orig_tcp)
     OpenSSL::SSL::SSLSocket.define_singleton_method(:new, orig_ssl)
@@ -133,6 +136,35 @@ class SimpleWebSocketTest < Minitest::Test
     alive = @ws.step([], [])
     assert_equal false, alive
     assert @events.any? { |e| e[0] == :close }
+  end
+
+  # A peer that closes TCP without a TLS close_notify makes SSL_read raise;
+  # that is a dead socket too, not an error to propagate.
+  def test_ssl_error_on_read_yields_close_and_step_returns_false
+    @client.define_singleton_method(:read_nonblock) do |*|
+      raise OpenSSL::SSL::SSLError, "SSL_read: unexpected eof while reading"
+    end
+    alive = @ws.step([], [])
+    assert_equal false, alive
+    assert @events.any? { |e| e[0] == :close }
+    assert @client.closed?
+  end
+
+  def test_socket_error_on_write_yields_close_and_step_returns_false
+    @client.define_singleton_method(:write_nonblock) { |*| raise Errno::EPIPE }
+    @ws.send("x")
+    alive = @ws.step([], [])
+    assert_equal false, alive
+    assert @events.any? { |e| e[0] == :close }
+  end
+
+  # An error from the handler (e.g. its own HTTP call) is not mistaken for
+  # this socket dying: it propagates and the connection is left alone.
+  def test_handler_error_propagates
+    @handler_error = Errno::ECONNRESET
+    server_send('{"hello":1}')
+    assert_raises(Errno::ECONNRESET) { @ws.step([], []) }
+    refute @client.closed?
   end
 
   def test_close_sends_a_close_frame
