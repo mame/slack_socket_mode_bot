@@ -97,6 +97,27 @@ class ConnectionsTest < BotTest
     assert_equal 1, fresh.steps
   end
 
+  # A server that drops every new connection at once is not retried in a tight
+  # loop: at most num_of_connections are opened per #step.
+  def test_step_opens_at_most_num_of_connections
+    bot = reconnect_bot(target: 2, conns: [FakeConn.new(alive: false)])
+    opened = 0
+    bot.define_singleton_method(:add_connection) do
+      opened += 1
+      @conns << FakeConn.new(alive: false)
+    end
+    bot.step
+    assert_equal 2, opened
+  end
+
+  # The bound counts the existing connections too, so none is left unstepped.
+  def test_step_steps_every_existing_connection
+    conns = [FakeConn.new(closing: true), FakeConn.new, FakeConn.new]
+    bot = reconnect_bot(target: 1, conns: conns.dup)
+    bot.step
+    assert_equal [1, 1, 1], conns.map(&:steps)
+  end
+
   def test_step_raises_when_every_connection_is_lost
     bot = reconnect_bot(target: 1, conns: [FakeConn.new(alive: false)], logger: CaptureLogger.new)
     bot.define_singleton_method(:add_connection) { raise "boom" }
